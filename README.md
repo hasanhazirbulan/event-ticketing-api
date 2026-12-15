@@ -1,20 +1,9 @@
-# One Seat · Ticketing API & Support Agent
+# One Seat · Event Ticketing API
 
 [![Ticketing CI](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/ci.yml)
-[![Support evaluation](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/support.yml/badge.svg)](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/support.yml)
+**TypeScript · Node.js · PostgreSQL 17 · Redis 7 · Docker**
 
-**1,000 buyers. One seat. One charge.**
-
-A buyer wins the last seat, clicks **Pay**, and loses the connection. Did the booking go through?
-
-One Seat lets the buyer retry checkout safely or ask a support agent to verify the receipt. PostgreSQL enforces one order per seat. The agent reads that same order record and uses Claude for questions about the documentation.
-
-[Explore the agent](#support-agent) · [Book a seat](#try-a-booking) · [Run the race](#reproduce-the-race) · [Inspect the 100 questions](support/cases.txt)
-
-| Service | Stack |
-| --- | --- |
-| Ticketing | TypeScript · Node.js · PostgreSQL 17 · Redis 7 |
-| Support | Python · FastAPI · LangGraph · Claude API · pgvector · Langfuse |
+I built this API to answer two questions. Who gets the last seat when 1,000 buyers click at once? And if the winner loses the checkout response, can they safely try again?
 
 ![Animated race showing 1,000 hold attempts, one winner, 99 receipt replays and one simulated charge](docs/seat-race.gif)
 
@@ -26,65 +15,9 @@ One Seat lets the buyer retry checkout safely or ask a support agent to verify t
 | Retry the winning checkout | 100 | 1 new receipt, 99 identical replays |
 | Inspect PostgreSQL | | 1 order, 1 simulated charge |
 
+[Run the demo](#try-a-booking) · [How I built it](#how-i-built-it) · [Run the race](#reproduce-the-race) · [Customize it](#what-you-can-change) · [Roadmap](#what-id-improve-next)
+
 **Scope** — One seat per order, USD cents, a two-minute hold and a simulated payment ledger. There are no accounts or external card payments. Anyone holding the token can buy the seat. Keep it private.
-
-## Support agent
-
-Three requests illustrate where the agent gets its answers.
-
-| Customer asks | What happens |
-| --- | --- |
-| “Can I retry checkout after a 503?” | Claude drafts an answer from retrieved passages. The service verifies the supporting quote and returns a source link. |
-| “Did my booking go through?” | The customer supplies the order ID and original hold token in separate fields. A matching record returns the event, seat and simulated total without calling Claude. |
-| “Can a person review this?” | The service saves a ticket in PostgreSQL and returns a reference ID. Staff can list and resolve tickets. |
-
-```mermaid
-flowchart LR
-    A["POST /ask"] --> B{LangGraph}
-    B -->|Documentation| C["pgvector · top 5"]
-    C -->|Relevant passages| D[Claude]
-    D --> E{"Confidence ≥ 0.8<br/>and exact quote?"}
-    E -->|Yes| F["Answer + citation"]
-    B -->|Receipt| G{"Order ID + token<br/>match?"}
-    G -->|Yes| H[Verified receipt]
-    B -->|Human requested| I[Staff queue]
-    C -->|Weak evidence| I
-    E -->|No| I
-    G -->|No| I
-    style F fill:#dcfce7,stroke:#15803d,color:#14532d
-    style H fill:#dcfce7,stroke:#15803d,color:#14532d
-    style I fill:#fef3c7,stroke:#b45309,color:#78350f
-```
-
-The [indexer](support/indexer.py) combines this guide with six official [Redis command references](https://redis.io/docs/latest/commands/). It uses hashed word counts and cosine similarity. Exact technical terms work well with this approach, while paraphrases can be harder to retrieve. Langfuse records request latency and Claude token usage for model-based cost tracking.
-
-### Try the agent
-
-With Docker Compose running, start both services from the repository root. This example exercises the staff queue without an API key.
-
-```sh
-export STAFF_KEY="$(openssl rand -hex 32)"
-docker compose -f compose.yaml -f support/compose.yaml up --build -d
-# Once the initial documentation import finishes
-curl -fsS http://127.0.0.1:8000/ask -H 'Content-Type: application/json' \
-  -d '{"question":"Can a human review my booking?"}'
-curl -fsS http://127.0.0.1:8000/tickets -H "X-Staff-Key: $STAFF_KEY"
-```
-
-For cited answers, export `ANTHROPIC_API_KEY` and `CLAUDE_MODEL` before starting the services. The [support guide](support/README.md) covers receipt verification, Langfuse configuration and live evaluation.
-
-### What the score measures
-
-**100/100 local checks passed** against a disposable PostgreSQL database with pgvector. The [evaluation workflow](.github/workflows/support.yml) runs on pushes and pull requests.
-
-| Cases | Check |
-| ---: | --- |
-| 60 | Expected source and evidence term occur together in the top five passages |
-| 20 | Human requests and unsupported questions reach the review queue |
-| 10 | Valid credentials return the seeded seat and total |
-| 10 | Incorrect tokens withhold the receipt and trigger review |
-
-The local score measures retrieval and routing. [Live evaluation](support/evaluate.py) separately checks Claude answers and citations against expected sources and keywords. No live model score is reported here.
 
 ## Try a booking
 

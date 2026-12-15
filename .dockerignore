@@ -2,7 +2,3 @@ node_modules
 dist
 .git
 .env*
-support/.venv
-support/cache
-support/.env*
-**/__pycache__
