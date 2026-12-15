@@ -1,0 +1,20 @@
+{
+  "name": "ticketing",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "test": "node --test dist/test.js",
+    "load": "node dist/load.js"
+  },
+  "dependencies": {
+    "pg": "8.21.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.3.16",
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

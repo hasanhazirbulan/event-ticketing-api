@@ -1,0 +1,18 @@
+name: Ticketing
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+      - name: Check seed and API
+        run: curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3000/events/1/seats | jq -e 'length == 50'
+      - name: Test isolated stack and race 1000 buyers
+        run: docker compose run --build --rm check
+      - if: failure()
+        run: docker compose logs

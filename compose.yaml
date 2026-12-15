@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: tickets
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: tickets
+    volumes:
+      - data:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "tickets"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  api:
+    build: .
+    ports: ["127.0.0.1:3000:3000"]
+    environment: &env
+      DATABASE_URL: postgres://tickets:demo@db:5432/tickets
+      REDIS_HOST: redis
+    depends_on: &deps
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+  check:
+    profiles: ["test"]
+    build:
+      context: .
+      target: build
+    environment: *env
+    depends_on: *deps
+    command: ["sh","-c","env -u DATABASE_URL npm test && npm test && npm run load"]
+volumes:
+  data:
