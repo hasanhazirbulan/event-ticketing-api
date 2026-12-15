@@ -12,7 +12,10 @@ jobs:
         run: docker compose up -d --build --wait
       - name: Check seed and API
         run: curl -fsS --retry 10 --retry-connrefused http://127.0.0.1:3000/events/1/seats | jq -e 'length == 50'
+      # A separate Compose project gets its own database, so test events stay out of the demo.
       - name: Test isolated stack and race 1000 buyers
-        run: docker compose run --build --rm check
+        run: docker compose -p ticket-race run --build --rm check
       - if: failure()
-        run: docker compose logs
+        run: |
+          docker compose logs
+          docker compose -p ticket-race logs

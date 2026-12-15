@@ -48,6 +48,8 @@ Expect HTTP 201 followed by 200 with identical `order_id` and `amount_cents`. Us
 | POST /seats/:id/hold | 201 token and expires_at | 409 unknown, held or sold |
 | POST /seats/:id/checkout | 201 receipt or 200 replay | 400 malformed credentials, 409 expired, mismatched or sold |
 
+A known path with the wrong method returns 405 with an `Allow` header. Any other path returns 404. Query strings are ignored.
+
 After an ambiguous checkout error or 503, retry with the **same seat, token and UUID**. Only committed orders consume keys. A lost hold response requires waiting for expiry.
 
 ## How I built it
