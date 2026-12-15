@@ -93,7 +93,7 @@ erDiagram
 
 The [HTTP handler](src/api.ts) generates a random 32-byte token. The [Redis client](src/redis.ts) tries `SET ticket:seat:<id> <digest> NX PX 120000`. A competing buyer gets HTTP 409 while the key exists. The winner receives the raw token only after a conditional SQL update confirms the seat is unsold and has no active hold.
 
-Redis and PostgreSQL store only the SHA-256 digest. If Redis loses its key, the SQL hold still protects the buyer. If Redis keeps a stale key, buyers may have to wait for its TTL. PostgreSQL checks expiry using its own clock.
+Redis and PostgreSQL store only the SHA-256 digest. If Redis loses its key, the SQL hold still protects the buyer. If PostgreSQL refuses the hold or the update fails, the API deletes the Redis key with a compare-and-delete script, so a failed attempt does not block the seat. If Redis keeps a stale key, buyers may have to wait for its TTL. PostgreSQL checks expiry using its own clock.
 
 ### 3. Make a lost response recoverable
 

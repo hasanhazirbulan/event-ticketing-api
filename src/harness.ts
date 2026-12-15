@@ -16,15 +16,19 @@ export async function harness() {
   const pool = local ? null : database();
   const db: DB = local ?? pool!;
   const locks = redis();
-  const held = new Set<number>();
+  const held = new Map<number, string>();
   const handler = api(
     db,
     local
       ? {
-          async take(id) {
+          async take(id, digest) {
             if (held.has(id)) return false;
-            held.add(id);
+            held.set(id, digest);
             return true;
+          },
+          async release(id, digest) {
+            if (held.get(id) !== digest) return false;
+            return held.delete(id);
           },
         }
       : locks,
