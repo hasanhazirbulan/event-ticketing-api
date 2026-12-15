@@ -1,8 +1,23 @@
-# One Seat • Event Ticketing API
+# One Seat · Event Ticketing API
 
-What happens when 1,000 people click the same seat? Redis filters contenders, PostgreSQL determines ownership, and checkout returns the same receipt if a buyer loses the first response.
+[![Ticketing CI](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/ci.yml/badge.svg)](https://github.com/hasanhazirbulan/event-ticketing-api/actions/workflows/ci.yml)
+**TypeScript · Node.js · PostgreSQL 17 · Redis 7 · Docker**
 
-**Scope** • One seat per order, USD cents, a two-minute lease and a simulated payment ledger. No external card processor or user accounts. Anyone with a valid hold token can buy that seat. Keep it private.
+I built this API to answer two questions. Who gets the last seat when 1,000 buyers click at once? And if the winner loses the checkout response, can they safely try again?
+
+![Animated race showing 1,000 hold attempts, one winner, 99 receipt replays and one simulated charge](docs/seat-race.gif)
+
+*Illustrated replay of [GitHub Actions run 49545468563](https://github.com/hasanhazirbulan/event-ticketing-api/actions/runs/49545468563). The animation slows down the sequence. The live HTTP hold race took 333 ms after connection setup.*
+
+| Test | Requests | Verified outcome |
+| --- | ---: | --- |
+| Compete for seat R1 | 1,000 | 1 hold granted, 999 conflicts |
+| Retry the winning checkout | 100 | 1 new receipt, 99 identical replays |
+| Inspect PostgreSQL | | 1 order, 1 simulated charge |
+
+[Run the demo](#try-a-booking) · [How I built it](#how-i-built-it) · [Run the race](#reproduce-the-race) · [Customize it](#what-you-can-change) · [Roadmap](#what-id-improve-next)
+
+**Scope** — One seat per order, USD cents, a two-minute hold and a simulated payment ledger. There are no accounts or external card payments. Anyone holding the token can buy the seat. Keep it private.
 
 ## Try a booking
 
@@ -35,12 +50,60 @@ Expect HTTP 201 followed by 200 with identical `order_id` and `amount_cents`. Us
 
 After an ambiguous checkout error or 503, retry with the **same seat, token and UUID**. Only committed orders consume keys. A lost hold response requires waiting for expiry.
 
-## Why two buyers cannot commit the same seat
+## How I built it
 
-1. Redis runs `SET ticket:seat:<id> <digest> NX PX 120000`. Only a positive reply proceeds. The client drops pending requests on connection loss. TTL cleanup avoids an old client deleting a newer lock.
-2. A conditional SQL update rejects sold seats and unexpired holds, even after Redis eviction. Only SHA-256 digests are stored. The database clock sets the authoritative expiry. A stale Redis lock can delay availability until its TTL runs out.
-3. A single PostgreSQL function runs inside the calling statement's transaction at READ COMMITTED. A transaction advisory lock serializes retries by key. A matching receipt is replayed before checking expiry. Different keys contend on the seat row. Ownership and expiry are checked after taking that lock.
-4. The sale, order and ledger entry commit together. Unique seat and request keys on orders plus the charge primary key enforce cardinality. A failed ledger write rolls everything back.
+```mermaid
+flowchart LR
+    B[Buyer] -->|Hold| A[Node.js API]
+    A -->|SET NX PX| R[(Redis)]
+    R -->|Lock granted| H[Conditional seat update]
+    H --> P[(PostgreSQL)]
+    B -->|Token + UUID| C[Checkout]
+    C -->|One transaction| P
+    P -->|New or saved receipt| B
+```
+
+### 1. Start with the database guarantee
+
+I made each physical seat unique within its event and each sold seat unique in the orders table. Even if two API instances disagree about Redis state, PostgreSQL rejects a second order for the same seat. The [schema and checkout function](schema.sql) keep these rules together.
+
+```mermaid
+erDiagram
+    EVENTS ||--o{ SEATS : offers
+    SEATS ||--o| ORDERS : reserves
+    ORDERS ||--|| CHARGES : records
+    SEATS {
+        int id PK
+        int event_id FK
+        text label
+        int price_cents
+        text hold_digest
+        timestamptz expires_at
+        boolean sold
+    }
+    ORDERS {
+        uuid id PK
+        int seat_id UK
+        uuid request_key UK
+        text hold_digest
+    }
+```
+
+### 2. Give the winner a short window to pay
+
+The [HTTP handler](src/api.ts) generates a random 32-byte token. The [Redis client](src/redis.ts) tries `SET ticket:seat:<id> <digest> NX PX 120000`. A competing buyer gets HTTP 409 while the key exists. The winner receives the raw token only after a conditional SQL update confirms the seat is unsold and has no active hold.
+
+Redis and PostgreSQL store only the SHA-256 digest. If Redis loses its key, the SQL hold still protects the buyer. If Redis keeps a stale key, buyers may have to wait for its TTL. PostgreSQL checks expiry using its own clock.
+
+### 3. Make a lost response recoverable
+
+Suppose checkout commits just before the buyer's connection drops. On retry, PostgreSQL takes a transaction advisory lock for the UUID and looks up the saved order. A matching seat and token return the original receipt, even after the hold expires. Reusing that UUID with another seat or token returns 409.
+
+For a new key, checkout locks the seat row, checks ownership and expiry, then marks the seat sold and inserts the order and simulated charge. All three writes commit together. The [rollback test](src/test.ts) deliberately rejects a charge and confirms the buyer can retry with the same key.
+
+### 4. Fix the first load-test failure
+
+The first local burst hit `ECONNRESET` at request index 128 while opening connections. That meant the test failed before every buyer could reach the booking code. I changed the [test harness](src/harness.ts) to open sockets in groups of 50, then release all 1,000 hold requests together. The [race assertions](src/load.ts) fail on transport errors, extra winners, missing conflicts, mismatched receipts or duplicate ledger entries.
 
 ## Reproduce the race
 
@@ -70,6 +133,19 @@ npm run load
 
 This mode invokes handlers directly with PGlite and an in-memory lock. It exercises the SQL and failure paths, including a deliberate charge constraint violation. It cannot measure socket capacity or database contention across connections. The live Redis expiry test runs only in service mode. Test and load commands create fixtures, so use only a test database.
 
-## Deployment boundaries
+## What you can change
 
-The Compose credentials and plain Redis connection are for a private demo network. Before public use, add authentication, per-buyer limits, TLS, secret management and sales-window rules. For real payments, persist payment intents and an outbox, use the order ID as the processor idempotency key and reconcile provider outcomes before releasing inventory. A local SQL transaction alone cannot guarantee exactly-once remote payments.
+| Goal | Where to edit | What to check |
+| --- | --- | --- |
+| Change the event, capacity or ticket price | [seed.sql](seed.sql) | The demo creates 50 seats at $25 each on first initialization. Update the seat count in [CI](.github/workflows/ci.yml) too. Existing volumes keep their data. |
+| Shorten the hold | [src/api.ts](src/api.ts) | The default `ttl` is 120000 milliseconds. It feeds both stores. Test expiry and rebooking together. |
+| Point to other services | [compose.yaml](compose.yaml) and [src/services.ts](src/services.ts) | Set `DATABASE_URL`, `REDIS_HOST` and `REDIS_PORT`. Use a disposable database for tests. |
+| Increase contention | [src/load.ts](src/load.ts) | Change `buyers` and the expected conflict count to match. Allow two sockets per buyer plus headroom. |
+| Tune database concurrency | [src/services.ts](src/services.ts) | The pool allows 20 connections per API process. Budget for every replica and leave room for maintenance. |
+
+## What I'd improve next
+
+1. **Test cold connections and multiple replicas.** Run an external load generator through a reverse proxy, track connection failures and p95/p99 latency, then restart Redis during a race. Verify order and charge counts directly in PostgreSQL.
+2. **Protect buyer identity.** Bind holds and receipts to authenticated accounts, rate-limit hold attempts and enforce event sales windows. Replace demo credentials and enable TLS before exposing the API publicly.
+3. **Integrate real payments.** Persist a payment intent and outbox event in one transaction. Use the order ID as the provider idempotency key and reconcile timeouts before releasing inventory. The current SQL ledger only proves local debit uniqueness.
+4. **Support group bookings.** Add order line items with a unique seat constraint. Lock seats in a consistent order and test that a conflict on one seat rolls back the entire group.
