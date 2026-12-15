@@ -4,3 +4,7 @@ dist/
 .DS_Store
 
 ticketing-verified.zip
+.venv/
+__pycache__/
+.pytest_cache/
+support/cache/

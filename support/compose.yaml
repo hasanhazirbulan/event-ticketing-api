@@ -1,0 +1,32 @@
+services:
+  knowledge:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_PASSWORD: local-support
+    volumes:
+      - knowledge-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -h 127.0.0.1"]
+      interval: 2s
+      retries: 30
+  support:
+    build:
+      context: .
+      dockerfile: support/Dockerfile
+    environment:
+      SUPPORT_DATABASE_URL: postgres://postgres:local-support@knowledge/postgres
+      ORDER_DATABASE_URL: postgres://tickets:demo@db/tickets
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CLAUDE_MODEL: ${CLAUDE_MODEL:-}
+      STAFF_KEY: ${STAFF_KEY:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-https://cloud.langfuse.com}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on:
+      knowledge:
+        condition: service_healthy
+      db:
+        condition: service_healthy
+volumes:
+  knowledge-data:

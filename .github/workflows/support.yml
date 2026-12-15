@@ -1,0 +1,24 @@
+name: Support evaluation
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  score:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: support
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+      - run: python evaluate.py
+      - name: Score live answers on trusted pushes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.CLAUDE_MODEL != ''
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
+        run: python evaluate.py --live

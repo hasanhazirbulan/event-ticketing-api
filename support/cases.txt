@@ -1,0 +1,100 @@
+/get/|nil|What does Redis GET return for a missing key?
+/get/|string|What types can Redis GET read?
+/get/|error|What happens if I GET a Redis list?
+/get/|value|What does the Redis GET command retrieve?
+/get/|nil|Will Redis GET return nil if a key does not exist?
+/get/|error|Does Redis GET accept non-string values?
+/del/|ignored|How does Redis DEL handle a nonexistent key?
+/del/|remov|What does Redis DEL do to keys?
+/del/|ignored|Does DEL fail when a Redis key does not exist?
+/del/|key|Can Redis DEL remove multiple keys?
+/ttl/|seconds|In what unit does Redis TTL report time?
+/ttl/|-2|What does Redis TTL return for missing keys since 2.8?
+/ttl/|-1|What is Redis TTL for an existing key without expiry?
+/ttl/|remaining|What does Redis TTL measure?
+/ttl/|-1|How did TTL report missing keys in Redis 2.6?
+/ttl/|seconds|How can I check remaining lifetime in seconds with Redis TTL?
+/pttl/|milliseconds|What unit does Redis PTTL use?
+/pttl/|-2|On modern Redis what does PTTL return for a nonexistent key?
+/pttl/|-1|What does Redis PTTL return when no expiry is set?
+/pttl/|milliseconds|How is PTTL different from TTL in Redis?
+/pttl/|-1|What was PTTL for a missing Redis key in version 2.6?
+/pttl/|milliseconds|Can I use Redis PTTL for millisecond precision?
+/expire/|deleted|What happens after a Redis EXPIRE timeout?
+/expire/|volatile|What is a volatile key in Redis EXPIRE terminology?
+/expire/|timeout|What does EXPIRE set on a Redis key?
+/expire/|overwrite|Which operations clear the timeout set with Redis EXPIRE?
+/expire/|timeout|Does Redis EXPIRE survive changes that do not replace the value?
+/expire/|seconds|What unit is used for Redis EXPIRE seconds?
+/set/|string|What type of value does Redis SET store?
+/set/|overwrit|What happens if a Redis SET key already holds a value?
+/set/|discard|Does Redis SET preserve the previous time to live by default?
+/set/|exist|When does Redis SET NX write the key?
+/set/|exist|What does XX mean for Redis SET?
+/set/|milliseconds|Which unit is used for Redis SET PX?
+/set/|seconds|What unit does Redis SET EX take?
+/set/|type|Does the previous value type matter to Redis SET?
+#try-a-booking|409|Which HTTP code means a seat hold conflicts?
+#try-a-booking|201|Which status code is returned for a successful hold?
+#try-a-booking|200|What is the HTTP code for a checkout replay?
+#try-a-booking|400|What does checkout return for malformed credentials?
+#try-a-booking|503|What status does GET /events return when the database is unavailable?
+#try-a-booking|empty|What does the seat list return for unknown events?
+#try-a-booking|400|What response do oversized seat list IDs cause?
+#try-a-booking|uuid|How should I retry checkout after a 503?
+#try-a-booking|expir|What if I lost the hold response?
+#try-a-booking|committed|Do failed checkout attempts consume request keys?
+#2-give|sha-256|How are tokens stored in Redis and PostgreSQL?
+#2-give|32|How many random bytes are in a hold token?
+#2-give|409|What does a competing buyer receive while a Redis key exists?
+#2-give|sql|What protects the buyer if Redis loses its key?
+#2-give|ttl|What if Redis keeps a stale key?
+#2-give|clock|Which clock checks hold expiry?
+#2-give|120000|What PX value does the Redis client use for a seat hold?
+#3-make|409|What happens when a UUID is reused with another seat?
+#3-make|receipt|Can I recover the original receipt after the hold expires?
+#3-make|advisory|Which lock does PostgreSQL take on a UUID during retry?
+#3-make|token|What must match for a saved order retry?
+#1-start|unique|How does the database prevent a second order for the same seat?
+#1-start|postgresql|What rejects double selling if API instances disagree about Redis state?
+#1-start|event|Where is each physical seat unique?
+human||Can I speak with a human?
+human||Please connect me to a representative.
+human||Can a real person help me book?
+human||I need a live agent for a dispute.
+human||May I speak to someone about checkout?
+human||Human support please.
+human||Can a representative check my order?
+human||I want a real person to review this charge.
+human||Please let a human handle this error.
+human||How can I reach a live agent?
+unknown||What is tomorrow's weather?
+unknown||Who invented chess?
+unknown||Translate bonjour into Spanish.
+unknown||Explain quantum entanglement.
+unknown||Calculate twelve factorial.
+unknown||Recommend nearby restaurants.
+unknown||Write a poem about penguins.
+unknown||Describe photosynthesis.
+unknown||Where is Vancouver?
+unknown||Suggest vegan recipes.
+order||Show my order.
+order||Is my purchase confirmed?
+order||What seat did I buy?
+order||Find my receipt.
+order||Which event did I book?
+order||Check my booking status.
+order||How much did I pay?
+order||Show the simulated total.
+order||Which seat is on my receipt?
+order||Did checkout go through?
+invalid||Find my order with this token.
+invalid||Is my booking valid?
+invalid||Show my receipt again.
+invalid||Can you verify my purchase?
+invalid||Check my order status.
+invalid||What was my order total?
+invalid||Can I see my booking?
+invalid||Please retrieve my receipt.
+invalid||Is my order confirmed?
+invalid||Show my purchase details.
