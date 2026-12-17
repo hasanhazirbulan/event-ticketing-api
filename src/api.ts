@@ -13,33 +13,44 @@ export function api(
   ttl = 120000,
 ): RequestListener {
   return async (req, res) => {
-    const send = (status: number, data: unknown) => {
+    const send = (
+      status: number,
+      data: unknown,
+      headers: Record<string, string> = {},
+    ) => {
       res.writeHead(status, {
         "content-type": "application/json",
         "cache-control": "no-store",
+        ...headers,
       });
       res.end(JSON.stringify(data));
     };
     const bad = () => send(400, { error: "invalid_request" });
     const conflict = () =>
       send(409, { error: "unavailable_or_conflicting_request" });
+    const notAllowed = (allow: string) =>
+      send(405, { error: "method_not_allowed" }, { allow });
     try {
-      const path = req.url ?? "";
-      if (req.method === "GET" && path === "/events")
+      // Route on the path alone; the API takes no query parameters.
+      const path = (req.url ?? "").split("?", 1)[0];
+      if (path === "/events") {
+        if (req.method !== "GET") return notAllowed("GET");
         return send(
           200,
           (await db.query("SELECT * FROM events ORDER BY id")).rows,
         );
+      }
       const match =
-        /^\/(events|seats)\/([1-9]\d{0,9})\/(seats|hold|checkout)$/.exec(path);
+        /^\/(?:events\/([1-9]\d{0,9})\/seats|seats\/([1-9]\d{0,9})\/(hold|checkout))$/.exec(
+          path,
+        );
       if (!match) return send(404, { error: "not_found" });
-      const id = Number(match[2]);
+      const id = Number(match[1] ?? match[2]);
+      const action = match[3] ?? "seats";
+      const allow = action === "seats" ? "GET" : "POST";
+      if (req.method !== allow) return notAllowed(allow);
       if (id > 2147483647) return bad();
-      if (
-        match[1] === "events" &&
-        match[3] === "seats" &&
-        req.method === "GET"
-      ) {
+      if (action === "seats") {
         return send(
           200,
           (
@@ -50,8 +61,7 @@ export function api(
           ).rows,
         );
       }
-      if (req.method !== "POST" || match[1] !== "seats") return bad();
-      if (match[3] === "hold") {
+      if (action === "hold") {
         const token = randomBytes(32).toString("hex");
         const digest = hash(token);
         if (!(await locks.take(id, digest, ttl))) return conflict();
@@ -78,7 +88,6 @@ export function api(
         }
         return send(201, { token, ...rows[0] });
       }
-      if (match[3] !== "checkout") return bad();
       const key = req.headers["idempotency-key"];
       const auth = req.headers.authorization;
       if (
@@ -98,7 +107,9 @@ export function api(
       return send(replay ? 200 : 201, receipt);
     } catch (e) {
       console.error((e as Error).message);
-      send(503, { error: "temporarily_unavailable" });
+      // A response that already started cannot change status; just close it.
+      if (res.headersSent) res.destroy();
+      else send(503, { error: "temporarily_unavailable" });
     }
   };
 }

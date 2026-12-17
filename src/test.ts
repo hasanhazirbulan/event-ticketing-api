@@ -16,6 +16,67 @@ test("invalid key and wrong holder cannot consume a hold", async () => {
   assert.equal((await post(id, "0".repeat(64), randomUUID())).status, 409);
   assert.equal((await post(id, token, randomUUID())).body.amount_cents, 3500);
 });
+// A lock stub that also fits the API once holds release their Redis key.
+const noLocks = { take: async () => false, release: async () => false };
+
+test("routing ignores query strings and rejects wrong methods with 405", async () => {
+  const { api } = await import("./api.js");
+  const handler = api(
+    { query: async () => ({ rows: [] }) },
+    noLocks,
+  );
+  const call = async (method: string, url: string) => {
+    let status = 0;
+    let headers: Record<string, string> = {};
+    await handler(
+      { method, url, headers: {} } as any,
+      {
+        writeHead(n: number, h: Record<string, string>) {
+          status = n;
+          headers = h;
+        },
+        end() {},
+      } as any,
+    );
+    return { status, allow: headers.allow };
+  };
+  assert.equal((await call("GET", "/events?page=2")).status, 200);
+  assert.equal((await call("GET", "/events/1/seats?x=1")).status, 200);
+  assert.deepEqual(await call("POST", "/events"), { status: 405, allow: "GET" });
+  assert.deepEqual(await call("GET", "/seats/1/hold"), { status: 405, allow: "POST" });
+  assert.deepEqual(await call("DELETE", "/seats/1/checkout"), { status: 405, allow: "POST" });
+  assert.equal((await call("POST", "/events/1/hold")).status, 404);
+  assert.equal((await call("GET", "/nope")).status, 404);
+});
+
+test("an error after the response started closes it instead of crashing", async () => {
+  const { api } = await import("./api.js");
+  const handler = api(
+    { query: async () => ({ rows: [] }) },
+    noLocks,
+  );
+  let destroyed = false;
+  let writes = 0;
+  await handler(
+    { method: "GET", url: "/events", headers: {} } as any,
+    {
+      headersSent: false,
+      writeHead() {
+        writes++;
+        this.headersSent = true;
+      },
+      end() {
+        throw new Error("socket gone");
+      },
+      destroy() {
+        destroyed = true;
+      },
+    } as any,
+  );
+  assert.equal(writes, 1);
+  assert.ok(destroyed);
+});
+
 test("expired token fails", async () => {
   const { id, token } = await held();
   await db.query(
