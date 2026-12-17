@@ -129,3 +129,95 @@ test("a committed receipt is bound to both the key and the original token", asyn
   assert.equal(retry.status, 200);
   assert.deepEqual(retry.body, first.body);
 });
+
+function fakeRedis() {
+  const frames: string[] = [];
+  const socket = Object.assign(new EventEmitter(), {
+    write(s: string) {
+      frames.push(s);
+    },
+    destroy() {},
+  });
+  const locks = new Locks("fake", 6379, () => socket as unknown as Socket);
+  const reply = (s: string) => socket.emit("data", Buffer.from(s));
+  return { frames, locks, reply };
+}
+
+test("Redis timeout restarts on each reply and still fires when Redis stalls", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { locks, reply } = fakeRedis();
+  const a = locks.take(1, "a", 120000);
+  t.mock.timers.tick(3000);
+  const b = locks.take(2, "b", 120000);
+  t.mock.timers.tick(1000);
+  reply("+OK\r\n");
+  assert.equal(await a, true);
+  // 8.5 s after the queue became busy, but only 4.5 s since the last reply.
+  t.mock.timers.tick(4500);
+  reply("$-1\r\n");
+  assert.equal(await b, false);
+  const stalled = locks.take(3, "c", 120000);
+  t.mock.timers.tick(5000);
+  await assert.rejects(stalled, /Redis timeout/);
+});
+
+test("Redis release deletes only the caller's key", async () => {
+  const { frames, locks, reply } = fakeRedis();
+  const released = Promise.all([locks.release(42, "d1"), locks.release(42, "d2")]);
+  assert.match(frames[0], /^\*5\r\n\$4\r\nEVAL\r\n/);
+  assert.match(frames[0], /\$1\r\n1\r\n\$14\r\nticket:seat:42\r\n\$2\r\nd1\r\n$/);
+  reply(":1\r\n:0\r\n");
+  assert.deepEqual(await released, [true, false]);
+});
+
+test("a hold refused by PostgreSQL releases the Redis lock", async () => {
+  const id = await seat();
+  await db.query(
+    "UPDATE seats SET hold_digest='prior',expires_at=now()+interval '1 minute' WHERE id=$1",
+    [id],
+  );
+  assert.equal((await post(id)).status, 409);
+  await db.query(
+    "UPDATE seats SET expires_at=now()-interval '1 second' WHERE id=$1",
+    [id],
+  );
+  // Before the fix, the refused attempt kept the Redis key for 2 minutes.
+  assert.equal((await post(id)).status, 201);
+});
+
+test("a hold that fails in PostgreSQL releases its own Redis lock", async () => {
+  const { api } = await import("./api.js");
+  const calls: string[] = [];
+  let failRelease = false;
+  const handler = api(
+    {
+      async query() {
+        throw new Error("database down");
+      },
+    },
+    {
+      async take(id, digest) {
+        calls.push(`take ${id} ${digest}`);
+        return true;
+      },
+      async release(id, digest) {
+        calls.push(`release ${id} ${digest}`);
+        if (failRelease) throw new Error("redis down");
+        return true;
+      },
+    },
+  );
+  const call = async () => {
+    let status = 0;
+    await handler(
+      { method: "POST", url: "/seats/7/hold", headers: {} } as any,
+      { writeHead: (n: number) => (status = n), end() {} } as any,
+    );
+    return status;
+  };
+  assert.equal(await call(), 503);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1], calls[0].replace("take", "release"));
+  failRelease = true;
+  assert.equal(await call(), 503);
+});

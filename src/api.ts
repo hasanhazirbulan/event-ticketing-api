@@ -9,7 +9,7 @@ const hash = (token: string) =>
 const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 export function api(
   db: DB,
-  locks: Pick<Locks, "take">,
+  locks: Pick<Locks, "take" | "release">,
   ttl = 120000,
 ): RequestListener {
   return async (req, res) => {
@@ -55,12 +55,28 @@ export function api(
         const token = randomBytes(32).toString("hex");
         const digest = hash(token);
         if (!(await locks.take(id, digest, ttl))) return conflict();
-        const { rows } = await db.query(
-          `UPDATE seats SET hold_digest=$2,expires_at=clock_timestamp()+$3::int*interval '1 millisecond'
+        // PostgreSQL decides the hold. If it grants none, return the Redis key
+        // so the seat is not blocked for a full TTL with no holder.
+        const free = () =>
+          locks
+            .release(id, digest)
+            .catch((e: Error) => console.error("release:", e.message));
+        let rows: any[];
+        try {
+          ({ rows } = await db.query(
+            `UPDATE seats SET hold_digest=$2,expires_at=clock_timestamp()+$3::int*interval '1 millisecond'
  WHERE id=$1 AND NOT sold AND (expires_at IS NULL OR expires_at<=clock_timestamp()) RETURNING expires_at`,
-          [id, digest, ttl],
-        );
-        return rows.length ? send(201, { token, ...rows[0] }) : conflict();
+            [id, digest, ttl],
+          ));
+        } catch (e) {
+          await free();
+          throw e;
+        }
+        if (!rows.length) {
+          await free();
+          return conflict();
+        }
+        return send(201, { token, ...rows[0] });
       }
       if (match[3] !== "checkout") return bad();
       const key = req.headers["idempotency-key"];
