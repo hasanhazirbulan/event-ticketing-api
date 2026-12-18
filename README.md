@@ -19,6 +19,17 @@ I built this API to answer two questions. Who gets the last seat when 1,000 buye
 
 **Scope** — One seat per order, USD cents, a two-minute hold and a simulated payment ledger. There are no accounts or external card payments. Anyone holding the token can buy the seat. Keep it private.
 
+## Project retrospective
+
+**Problem.** Concurrent bookings and retried checkouts can duplicate inventory and charges.
+
+**Engineering decision & trade-off.** Use expiring Redis holds and PostgreSQL transaction/constraint correctness; replay saved receipts for identical keys.
+
+**What changed / evidence.** Documented CI race: 1/1,000 holds won; 999 conflicts, 1 receipt and 99 replays, 1 simulated charge. Existing connections only.
+
+**What I would do differently today.** Benchmark cold connections and multiple replicas, inject failures, authenticate buyers and reconcile real payment-provider timeouts.
+
+
 ## Try a booking
 
 Run from this directory with Docker Compose v2. The demo binds to localhost. A fresh database gets one event and 50 seats. The shell examples use curl, jq and uuidgen.
